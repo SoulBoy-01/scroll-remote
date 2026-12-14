@@ -73,6 +73,19 @@ Nothing is published until you press "Save"; screens that are presenting then up
 
 **Scene code.** Draw text with `d.text` and formulas with `d.math`; text painted directly with `d.g.fillText` can be moved and deleted but not rewritten. What is drawn between one `g.save()` and its `g.restore()` counts as one shape, outside of them every stroke or fill is a shape of its own ([`shapes.js`](../public/js/shapes.js)).
 
+### Page overview
+
+The button at the top left opens a column of thumbnails. It takes the place of the narration, which comes back when you close it. Drag its right edge to change the width (double-click for the default); a wide column shows several thumbnails side by side. Outside the editor a click on a thumbnail goes to that page. While editing you can also:
+
+| To do this | Do that |
+|---|---|
+| Change the order | Drag a thumbnail to where the blue line shows; selected pages move together, Esc cancels |
+| Select several pages | Shift + click for a range, Ctrl / ⌘ + click to add or take out one, Ctrl / ⌘ + A for all |
+| Delete | Delete, or the button at the top of the column |
+| Copy and paste | Ctrl / ⌘ + C, V (X cuts, D duplicates), or the buttons; pages are pasted after the selected one |
+
+Narration belongs to its page and goes along when the page is moved, deleted or copied. A copy is edited on its own; the original stays as it is.
+
 ## Readable without JavaScript
 
 The stage is a canvas, so plain fetchers and AI assistants used to get an empty shell. Now the front page's HTML carries the full text, and `/content.md` serves the same as Markdown: narration, the texts and formulas that appear on the stage in each step, and links to screenshots, with web edits applied. `/content.md?from=20&to=30` returns a range, `?lang=en` picks the language.
@@ -100,7 +113,7 @@ npx wrangler secret put ADMIN_KEY         # enter a random string, ≥16 charact
 `wrangler.jsonc` also takes your own domain (`routes`), the longest lifetime `MAX_HOURS` and random screen domains `SCREEN_HOSTS`. Note: don’t `export` plain constants from the entry module (Workers treats named exports as entry points and requests hang).
 
 ```
-public/            static pages (engine.js · remote.js · scenes.js · doc.js edit document and plain text · shapes.js finds drawn shapes · edit.js / editor.js the editor)
+public/            static pages (engine.js · remote.js · scenes.js · doc.js edit document and plain text · shapes.js finds drawn shapes · edit.js / editor.js the editor · overview.js the page overview)
 public/shots/      screenshot of every step (made by tools/shots.mjs)
 tools/             export-text.mjs full text · shots.mjs screenshots · test.mjs tests
 public/vendor/     three.js r170 (MIT)

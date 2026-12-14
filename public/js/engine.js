@@ -216,18 +216,20 @@ export function createDeck({scenes, i18n, doc}) {
   // ---------- state ----------
   const U = {az: 0, el: 0, zoom: 1};           // user camera offsets (drag / pinch), synced to the screen
   const deck = {MODE, STEPS, VIEW, scenes, i18n, U, stage, draw, firstOf, get lang() { return LANG; }, T, posFromScroll, scrollToPos, stepTop,
-    remotePos: null, followRemote: false, local: {k: 0, t0: -1}, onLang: cb => langCbs.push(cb), onFrames: [], onBuild: null,
+    remotePos: null, followRemote: false, local: {k: 0, t0: -1}, onLang: cb => langCbs.push(cb), onFrames: [], onBuild: null, onPages: [],      // onPages: called when pages or their contents changed
     get doc() { return doc; }, get rev() { return doc && doc.rev || 0; }, get stepEls() { return stepEls; }};
   // show another edit document, staying on the same step. {dom: false} = only texts changed and the caller updates them itself.
   deck.setDoc = (next, {dom = true} = {}) => {
     const pos = MODE === 'normal' ? posFromScroll() : null, st = pos && STEPS[pos.k], uid = st && st.uid, key = st && VIEW[st.scene].key, top = scrollY < 40;
-    doc = next; plan(); if (!dom) return;
+    doc = next; plan(); if (!dom) { for (const cb of deck.onPages) cb(); return; }
     buildSteps(); buildBar(); applyLang();
     if (pos && !top) {
       let k = STEPS.findIndex(s => s.uid === uid && VIEW[s.scene].key === key); if (k < 0) k = STEPS.findIndex(s => VIEW[s.scene].key === key); if (k < 0) k = Math.min(pos.k, STEPS.length - 1);
       snap = true; scrollToPos(k, pos.f);
     }
   };
+  // run fn, which changes the layout, and stay on the same place of the same step
+  deck.keepPos = fn => { const {k, f} = posFromScroll(), top = scrollY < 40; fn(); if (!top) { snap = true; scrollToPos(k, f); } };
   // what page `vi` draws in the course of time, without showing it (the editor tells by it what moves and what stays):
   // {sweep: [{p, H: hits}], runs: [[from, to), …]} — first through the whole page, then 12 s of clock in each step that moves with it
   let dummy = null;
@@ -286,7 +288,7 @@ export function createDeck({scenes, i18n, doc}) {
     segEls.forEach((b, i) => b.title = T(VIEW[i].title));
     cntEls.forEach(el => el.title = LANG === 'zh' ? '点击输入页码跳转' : 'Click to type a page number');
     prevK = -1;
-    deck.onBuild && deck.onBuild();
+    deck.onBuild && deck.onBuild(); for (const cb of deck.onPages) cb();
     deck.typeset(stepsEl);
   }
   deck.typeset = el => { const MJ = window.MathJax; if (MJ && MJ.startup && MJ.startup.promise) MJ.startup.promise.then(() => MJ.typesetPromise([el])).catch(() => {}); };   // \\( … \\) in the narration
@@ -377,6 +379,42 @@ export function createDeck({scenes, i18n, doc}) {
   stage.addEventListener('click', e => { if (MODE !== 'normal' || !isPhone() || document.body.classList.contains('expand') || e.target.closest('button') || tapMoved || performance.now() - tapT > 450) return; setExpand(true); });
   $('eClose').onclick = () => setExpand(false); $('ePrev').onclick = () => deck.go(-1); $('eNext').onclick = () => deck.go(1);
 
+  // ---------- painting a page ----------
+  const progress = (st, f) => st.add ? clamp((st.j + 1) / st.n - 1e-4) : clamp((st.j + f) / st.n);       // a step added on the web holds the stage where the step before it ended
+  function show3d(v, p, dt, u) {
+    const sc = v.sc, gl3 = (v.ed.edits || []).find(e => e.kind === 'gl'), gone = !!(gl3 && gl3.hide);      // the 3D model can be removed or moved on the web too
+    scenes.forEach(s => s.group && (s.group.visible = s === sc && !gone));
+    sc.update && sc.update(p, {clock, dt, U: u, THREE});
+    const c = sc.cam(p), az = c.az + u.az, el = clamp(c.el + u.el, -1.35, 1.35), d = c.d * u.zoom, tg = new THREE.Vector3(...(c.target || [0, 0, 0]));
+    cam.position.set(tg.x + Math.sin(az) * Math.cos(el) * d, tg.y + Math.sin(el) * d, tg.z + Math.cos(az) * Math.cos(el) * d); cam.lookAt(tg);
+    cam.setViewOffset(W, H, -(c.shift || 0) * W - (gl3 && gl3.dx || 0), -(gl3 && gl3.dy || 0), W, H); cam.updateMatrixWorld(); R3.render(S3, cam);
+    return {gl3, has: !gone};
+  }
+  function show2d(d, v, st, f, p, s2, dt) {
+    const E = doc && doc.scenes || {}, g = d.g; d.ed = v.ed.edits || null; d.scope = v.key;
+    d.begin(s2, p); v.sc.draw && v.sc.draw(d, p, {clock, dt, step: Math.max(0, st.j)}); d.end();
+    drawBlocks(d, v, st.i, f); d.ed = E['*'] && E['*'].edits || null; d.scope = '*'; d.begin(s2, p);
+    if (v.part && i18n.parts && !v.sc.divider) {   // which part of the talk this is, in the stage's top-left corner (scene.part, i18n.parts); editing it changes every page
+      g.save(); g.globalAlpha = .9; g.fillStyle = '#F2C14E'; g.beginPath(); g.arc(46, 40, 15, 0, 7); g.fill(); g.restore();
+      d.text(String(v.part), 46, 41, {s: 19, w: 800, c: '#0A0E14', a: 'center'});
+      d.text(i18n.parts[v.part - 1], 72, 40, {s: 23, w: 700, c: '#8E9AAE'});
+    }
+    d.end();
+  }
+  // Small picture of page `key`, as it looks at its end, w pixels wide, painted into `canvas` (overview.js). One per frame, right before the
+  // stage itself is painted: 3D models go through the same WebGL canvas.
+  const minis = new Map(); let mini = null;
+  deck.thumb = (key, canvas, w) => minis.set(canvas, {key, w});
+  function paintMini() {
+    const [canvas, {key, w}] = minis.entries().next().value; minis.delete(canvas);
+    const v = VIEW.find(v => v.key === key); if (!v || !canvas.isConnected) return;
+    mini = mini || makeDraw(document.createElement('canvas').getContext('2d'));
+    const g = mini.g, c = g.canvas, i = v.steps.length - 1, st = {...v.steps[i], i}, f = .97, p = progress(st, f); c.width = w * 2; c.height = Math.round(w * 2 * H / W);      // twice the size, then scaled down: thin lines stay visible
+    g.imageSmoothingQuality = 'high'; g.fillStyle = BG; g.fillRect(0, 0, c.width, c.height);
+    try { if (v.sc.group && v.sc.cam) { show3d(v, p, 0, {az: 0, el: 0, zoom: 1}); rawDraw.call(g, gl, 0, 0, c.width, c.height); } const s = c.width / W; g.setTransform(s, 0, 0, s, 0, 0); show2d(mini, v, st, f, p, s, 0); } catch (e) { console.error('thumbnail', key, e); }
+    canvas.width = w; canvas.height = c.height / 2; const x = canvas.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, canvas.width, canvas.height);
+  }
+
   // ---------- render loop ----------
   let cssW = 0, dpr = 1;
   function resize() { const r = stage.getBoundingClientRect(); cssW = r.width; dpr = Math.min(devicePixelRatio || 1, 2); R3.setPixelRatio(dpr); R3.setSize(r.width, r.height, false); ov.width = Math.round(r.width * dpr); ov.height = Math.round(r.height * dpr); }
@@ -388,7 +426,7 @@ export function createDeck({scenes, i18n, doc}) {
     return [Math.max(4, q[0]), Math.max(4, q[1]), Math.min(W - 4, q[2]), Math.min(H - 4, q[3])];
   };
   function frame(now) {
-    const dt = Math.min(.1, (now - last) / 1000); last = now; clock += dt;
+    const dt = Math.min(.1, (now - last) / 1000); last = now; clock += dt; if (minis.size) paintMini();
     // target position: scroll (presenter) · remote state (screen following a phone) · local auto-play (screen with a clicker)
     let pos;
     if (MODE === 'screen') {
@@ -398,30 +436,18 @@ export function createDeck({scenes, i18n, doc}) {
     const Gt = pos.k + pos.f;
     if (snap || Math.abs(Gt - Gcur) > 6) { Gcur = Gt; snap = false; } else Gcur += (Gt - Gcur) * (1 - Math.exp(-dt * 7));
     const k = Math.min(STEPS.length - 1, Math.floor(Gcur)), st = STEPS[k], v = VIEW[st.scene], sc = v.sc, f = Gcur - k;
-    const p = st.add ? clamp((st.j + 1) / st.n - 1e-4) : clamp((st.j + f) / st.n);       // a step added on the web holds the stage where the step before it ended
+    const p = progress(st, f);
     if (v.key !== lastScene) { lastScene = v.key; fadeT = 0; if (!(MODE === 'screen' && deck.followRemote)) resetView(); }
     fadeT = Math.min(1, fadeT + dt / .35);
     // 3D
-    scenes.forEach(s => s.group && (s.group.visible = s === sc));
-    has3d = !!(sc.group && sc.cam);
-    const gl3 = has3d && (v.ed.edits || []).find(e => e.kind === 'gl'); if (gl3 && gl3.hide) { has3d = false; sc.group.visible = false; }      // the 3D model can be removed or moved on the web too
+    let gl3 = null; has3d = false;
     if (sc.group && sc.cam) {
-      sc.update && sc.update(p, {clock, dt, U, THREE});
-      const c = sc.cam(p), az = c.az + U.az, el = clamp(c.el + U.el, -1.35, 1.35), d = c.d * U.zoom, tg = new THREE.Vector3(...(c.target || [0, 0, 0]));
-      cam.position.set(tg.x + Math.sin(az) * Math.cos(el) * d, tg.y + Math.sin(el) * d, tg.z + Math.cos(az) * Math.cos(el) * d); cam.lookAt(tg);
-      cam.setViewOffset(W, H, -(c.shift || 0) * W - (gl3 && gl3.dx || 0), -(gl3 && gl3.dy || 0), W, H); cam.updateMatrixWorld(); R3.render(S3, cam);
+      const r = show3d(v, p, dt, U); gl3 = r.gl3; has3d = r.has;
     } else { R3.setClearColor('#05080D'); R3.clear(); }
     // 2D overlay
     const s2 = ov.width / W; g.setTransform(s2, 0, 0, s2, 0, 0); g.clearRect(0, 0, W, H);
-    const E = doc && doc.scenes || {}; draw.ed = v.ed.edits || null; draw.scope = v.key; if (draw.hits) { draw.hits = []; if (has3d) draw.hits.push({kind: 'gl', src: '3d', e: gl3, at: [0, 0], box: boxOf(sc.group), a: 1, scope: v.key}); }
-    draw.begin(s2, p); sc.draw && sc.draw(draw, p, {clock, dt, step: Math.max(0, st.j)}); draw.end();
-    drawBlocks(draw, v, st.i, f); draw.ed = E['*'] && E['*'].edits || null; draw.scope = '*'; draw.begin(s2, p);
-    if (v.part && i18n.parts && !sc.divider) {   // which part of the talk this is, in the stage's top-left corner (scene.part, i18n.parts); editing it changes every page
-      g.save(); g.globalAlpha = .9; g.fillStyle = '#F2C14E'; g.beginPath(); g.arc(46, 40, 15, 0, 7); g.fill(); g.restore();
-      draw.text(String(v.part), 46, 41, {s: 19, w: 800, c: '#0A0E14', a: 'center'});
-      draw.text(i18n.parts[v.part - 1], 72, 40, {s: 23, w: 700, c: '#8E9AAE'});
-    }
-    draw.end();
+    if (draw.hits) { draw.hits = []; if (has3d) draw.hits.push({kind: 'gl', src: '3d', e: gl3, at: [0, 0], box: boxOf(sc.group), a: 1, scope: v.key}); }
+    show2d(draw, v, st, f, p, s2, dt);
     if (fadeT < 1) { g.globalAlpha = 1 - fadeT; g.fillStyle = '#05080D'; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
     stage.classList.toggle('grab', has3d); for (const b of ['bReset', 'bIn', 'bOut']) $(b).hidden = !has3d;
     // narration / timeline

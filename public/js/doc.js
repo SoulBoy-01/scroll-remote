@@ -4,7 +4,8 @@
 // doc = {
 //   v: 1, rev, order: [page key, …],                        // order is only present once pages were moved or added
 //   intro:  {h1, sub, end},                                 // replaced texts of the title block
-//   pages:  {<id>: {title, steps: [{id, text}]}},           // pages added on the web
+//   pages:  {<id>: {title, steps: [{id, text}]}             // pages added on the web
+//                | {of: <page key>}},                        // … or a copy of a page from scenes.js, with its own entry in `scenes`
 //   scenes: {<page key or '*'>: {title, hide,
 //     steps:  [{j, src, text, hide}],                       // changed narration steps of a page from scenes.js
 //     add:    [{id, after, text}],                          // narration steps added after step uid `after`
@@ -63,9 +64,10 @@ export function pageOrder(scenes, doc) {
 export function buildView(scenes, doc) {
   const D = doc || {}, keys = sceneKeys(scenes), all = new Map(), E = D.scenes || {}, P = D.pages || {};
   scenes.forEach((sc, i) => all.set(keys[i], {sc}));
-  Object.entries(P).forEach(([id, pg]) => all.set(id, {pg}));
+  Object.entries(P).forEach(([id, pg]) => { const i = pg.of != null ? keys.indexOf(pg.of) : -1; if (i >= 0) all.set(id, {sc: scenes[i]}); else if (pg.steps) all.set(id, {pg}); });
   const out = []; let part;
   for (const key of pageOrder(scenes, D)) {
+    if (!all.has(key)) continue;                                                                                     // a copy whose source is gone from scenes.js
     const {sc, pg} = all.get(key), ed = E[key] || {}; if (sc) part = sc.part;
     if (ed.hide) continue;
     const steps = [], follow = uid => (ed.add || []).filter(a => a.after === uid).forEach(a => { steps.push({uid: a.id, add: true, txt: a.text}); follow(a.id); });
@@ -85,6 +87,30 @@ export function buildView(scenes, doc) {
     out.push({key, sc: sc || {title: pg.title, steps: []}, custom: !sc, part, src, ed, title: sc ? merge(src, ed.title) : src, steps});
   }
   return out;
+}
+
+// ---------- whole pages: move, delete, copy (the page overview). Narration belongs to its page, so it always goes along. ----------
+const visible = (scenes, doc) => buildView(scenes, doc).map(v => v.key);
+// puts `keys` (in the order they are shown) in front of page `before`; null = at the end. Returns false when nothing moves.
+export function movePages(scenes, doc, keys, before) {
+  const shown = visible(scenes, doc), move = shown.filter(k => keys.includes(k)); let i = before == null ? shown.length : shown.indexOf(before); if (i < 0 || !move.length) return false;
+  while (i < shown.length && move.includes(shown[i])) i++;                                                            // in front of a page that moves itself: the next one that stays
+  const rest = shown.filter(k => !move.includes(k)), at = i < shown.length ? rest.indexOf(shown[i]) : rest.length;
+  if ([...rest.slice(0, at), ...move, ...rest.slice(at)].every((k, j) => k === shown[j])) return false;
+  const order = pageOrder(scenes, doc).filter(k => !move.includes(k)), to = at < rest.length ? order.indexOf(rest[at]) : order.indexOf(rest[rest.length - 1]) + 1;
+  order.splice(to, 0, ...move); doc.order = order; return true;
+}
+export function hidePages(doc, keys) { doc.scenes = doc.scenes || {}; for (const k of keys) (doc.scenes[k] = doc.scenes[k] || {}).hide = true; }
+// what is copied is the page as it is now: later changes to the original do not reach it
+export function clipPages(scenes, doc, keys) {
+  return visible(scenes, doc).filter(k => keys.includes(k)).map(k => JSON.parse(JSON.stringify({page: ((doc || {}).pages || {})[k] || {of: k}, ed: ((doc || {}).scenes || {})[k] || null})));
+}
+// inserts copies behind page `after`; newId() makes a page key. Returns the keys of the new pages.
+export function pastePages(scenes, doc, clip, after, newId) {
+  const order = pageOrder(scenes, doc), ids = clip.map(() => newId()); order.splice(order.indexOf(after) + 1, 0, ...ids);
+  doc.order = order; doc.pages = doc.pages || {}; doc.scenes = doc.scenes || {};
+  clip.forEach((c, i) => { const {page, ed} = JSON.parse(JSON.stringify(c)); doc.pages[ids[i]] = page; if (ed) doc.scenes[ids[i]] = ed; });
+  return ids;
 }
 
 // first and last step index of an added block on its page (from / until are step uids; missing = first / last step)

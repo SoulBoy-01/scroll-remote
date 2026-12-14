@@ -3,7 +3,7 @@
 // edits the text, Delete removes. Shapes (axes, curves, bars …, see shapes.js) and a page's 3D model can be moved and
 // removed. New items come from the toolbar or a pasted picture. Narration column: click a sentence or a title and type. Nothing is sent until "Save".
 // Every change goes through commit() / touch(), which mutate a copy of the edit document (format: see doc.js).
-import {pageOrder, blockRange, setL, sameSrc, norm, toDyn} from './doc.js';
+import {pageOrder, movePages, hidePages, clipPages, pastePages, sceneKeys, blockRange, setL, sameSrc, norm, toDyn} from './doc.js';
 import {dots, inkDist, matches, signature} from './shapes.js';
 
 const COLORS = ['#EEF2F8', '#F2C14E', '#7CC4FF', '#7EE0A1', '#FF8A7A', '#B794F6', '#8E9AAE'];
@@ -12,16 +12,16 @@ const TX = {
     hint: '在大屏空白处按住拖动可以框选，再一起拖动或按 Delete 删除；点一下选一个，Shift 加选，双击改字。左边的讲稿和标题直接点开就能改。',
     many: n => `已选 ${n} 项，可以一起拖动或删除`, shape: '图形：可以拖动移位或删除', gl: '3D 模型：可以拖动移位或删除', chart: '选中整张图', items: n => `${n} 项`, goneN: n => `已删除 ${n} 项，可以撤销`, draw: n => `在大屏上拖出${n}的范围`, newText: '双击改这段文字', newStep: '在这里写这一步的讲稿。', newPage: '新的一页',
     del: '删除', reset: '恢复原样', same: '本页相同文字一起改', dyn: '这段文字里的数字会随动画变化，用 {1} {2} 表示，请保留', from: '从', until: '到', stepN: n => `第 ${n} 步`, auto: '自动宽度',
-    addStep: '＋ 下面加一步', delStep: '删除这步', addPage: '＋ 后面加一页', delPage: '删除本页', up: '上移本页', down: '下移本页', undone: '已删除，可以撤销', last: '至少要留一页', noChange: '还没有改动', restore: '恢复', go: '查看', gone: '原文已变，未生效',
+    addStep: '＋ 下面加一步', delStep: '删除这步', addPage: '＋ 后面加一页', delPage: '删除本页', up: '上移本页', down: '下移本页', undone: '已删除，可以撤销', goneP: n => `已删除 ${n} 页，可以撤销`, last: '至少要留一页', noChange: '还没有改动', restore: '恢复', go: '查看', gone: '原文已变，未生效',
     hist: '历史版本', load: '载入', loaded: r => `已载入第 ${r} 版，保存后生效`, conflict: '别的设备已经保存了新版本', theirs: '载入新版本', mine: '用我的覆盖', draft: '已恢复上次没保存的草稿', leave: '还有改动没保存', saveExit: '保存并退出', drop: '放弃改动', fail: e => '保存失败：' + e, up1: '正在上传图片…', upFail: e => '图片上传失败：' + e,
-    k: {move: '移动图形', batch: '批量移动 / 修改', batchDel: '批量删除', text: '改大屏文字', math: '改公式', img: '改图片', hide: '删除大屏内容', steps: '改讲稿', stepHide: '删除讲稿步', add: '新增讲稿步', title: '改标题', page: '新增页面', pageHide: '删除页面', block: '新增', intro: '改开头 / 结尾', order: '调整页面顺序'}, all: '所有页', localNote: '本机模式：只存在这个浏览器里，用“导出”得到 doc.json'},
+    k: {move: '移动图形', batch: '批量移动 / 修改', batchDel: '批量删除', text: '改大屏文字', math: '改公式', img: '改图片', hide: '删除大屏内容', steps: '改讲稿', stepHide: '删除讲稿步', add: '新增讲稿步', title: '改标题', page: '新增页面', copy: '复制的页面', pageHide: '删除页面', block: '新增', intro: '改开头 / 结尾', order: '调整页面顺序'}, all: '所有页', localNote: '本机模式：只存在这个浏览器里，用“导出”得到 doc.json'},
   en: {text: 'Text', math: 'Formula', img: 'Picture', box: 'Box', arrow: 'Arrow', mask: 'Cover', step: 'Step', page: 'Page', undo: 'Undo', redo: 'Redo', log: 'Changes', exp: 'Export', save: 'Save', saved: 'Saved', dirty: 'Unsaved changes',
     hint: 'Stage: drag from an empty spot to frame items, then drag them together or press Delete; click selects one, Shift adds, double-click edits a text. Narration and titles on the left: click and type.',
     many: n => `${n} items selected: drag or delete them together`, shape: 'Shape: drag to move, or delete', gl: '3D model: drag to move, or delete', chart: 'Select the whole chart', items: n => `${n} items`, goneN: n => `${n} items deleted; Undo brings them back`, draw: n => `Drag on the stage to draw: ${n}`, newText: 'Double-click to edit this text', newStep: 'Narration of this step.', newPage: 'New page',
     del: 'Delete', reset: 'Restore', same: 'Change all equal texts on this page', dyn: 'Numbers in this text change with the animation; they are written {1} {2}, keep them', from: 'From', until: 'to', stepN: n => `step ${n}`, auto: 'Auto width',
-    addStep: '+ Add a step below', delStep: 'Delete step', addPage: '+ Add a page after', delPage: 'Delete page', up: 'Move page up', down: 'Move page down', undone: 'Deleted; Undo brings it back', last: 'At least one page has to stay', noChange: 'No changes yet', restore: 'Restore', go: 'Show', gone: 'source text changed, not applied',
+    addStep: '+ Add a step below', delStep: 'Delete step', addPage: '+ Add a page after', delPage: 'Delete page', up: 'Move page up', down: 'Move page down', undone: 'Deleted; Undo brings it back', goneP: n => `${n} page${n > 1 ? 's' : ''} deleted; Undo brings ${n > 1 ? 'them' : 'it'} back`, last: 'At least one page has to stay', noChange: 'No changes yet', restore: 'Restore', go: 'Show', gone: 'source text changed, not applied',
     hist: 'Earlier versions', load: 'Load', loaded: r => `Version ${r} loaded; save to publish it`, conflict: 'Another device saved a newer version', theirs: 'Load the newer one', mine: 'Overwrite with mine', draft: 'Unsaved draft restored', leave: 'There are unsaved changes', saveExit: 'Save and exit', drop: 'Discard', fail: e => 'Could not save: ' + e, up1: 'Uploading the picture…', upFail: e => 'Upload failed: ' + e,
-    k: {move: 'Moved shape', batch: 'Moved / changed together', batchDel: 'Deleted together', text: 'Stage text', math: 'Formula', img: 'Picture', hide: 'Deleted stage item', steps: 'Narration', stepHide: 'Deleted step', add: 'Added step', title: 'Title', page: 'Added page', pageHide: 'Deleted page', block: 'Added', intro: 'Opening / ending', order: 'Page order'}, all: 'all pages', localNote: 'Local mode: kept in this browser only; “Export” gives doc.json'},
+    k: {move: 'Moved shape', batch: 'Moved / changed together', batchDel: 'Deleted together', text: 'Stage text', math: 'Formula', img: 'Picture', hide: 'Deleted stage item', steps: 'Narration', stepHide: 'Deleted step', add: 'Added step', title: 'Title', page: 'Added page', copy: 'Copied page', pageHide: 'Deleted page', block: 'Added', intro: 'Opening / ending', order: 'Page order'}, all: 'all pages', localNote: 'Local mode: kept in this browser only; “Export” gives doc.json'},
 };
 const el = (tag, o = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(o)) k === 'class' ? e.className = v : k.startsWith('on') ? e[k] = v : v === false || v == null ? 0 : e.setAttribute(k, v === true ? '' : v); e.append(...kids.filter(k => k != null)); return e; };
 const rid = p => p + [...crypto.getRandomValues(new Uint32Array(2))].map(v => v.toString(36)).join('').slice(0, 9);
@@ -312,6 +312,7 @@ export async function openEditor(deck, api, onToggle) {
   const stepRec = (key, st) => { const L = list(key, 'steps'); let s = L.find(s => sameSrc(s.src, st.src)); if (!s) L.push(s = {j: st.j, src: st.src}); return s; };
   function setTitle(vi, text) { const v = deck.VIEW[vi]; if (!text || text === deck.T(v.title)) return; commit(() => { if (v.custom) doc.pages[v.key].title = setL(v.src, v.src, deck.lang, text); else ed(v.key).title = setL(v.src, ed(v.key).title, deck.lang, text); }, {dom: false}); }
   function addStep(k) {
+    if (deck.overview) deck.overview.toggle(false);                                             // the new sentence is typed in the narration column
     const st = deck.STEPS[k], v = deck.VIEW[st.scene], id = rid('s');
     commit(() => { const s = {id, text: t().newStep}; if (v.custom) { const L = doc.pages[v.key].steps; L.splice(st.i + 1, 0, s); } else list(v.key, 'add').unshift({...s, after: st.uid}); });
     focusStep(k + 1);
@@ -327,19 +328,20 @@ export async function openEditor(deck, api, onToggle) {
     });
     say(t().undone, [[t().undo, () => travel(undo, redo)]]);
   }
-  function delPage(vi) {
-    if (deck.VIEW.length < 2) return say(t().last); const v = deck.VIEW[vi];
-    commit(() => { ed(v.key).hide = true; }); say(t().undone, [[t().undo, () => travel(undo, redo)]]);
-  }
+  const delPage = vi => deck.pageTools.remove([deck.VIEW[vi].key]);
   function addPage(after) {
     const id = rid('p'), s = rid('s');
     commit(() => { const o = pageOrder(deck.scenes, doc); o.splice(o.indexOf(after) + 1, 0, id); doc.order = o; doc.pages = doc.pages || {}; doc.pages[id] = {title: t().newPage, steps: [{id: s, text: t().newStep}]}; ed(id).blocks = [{id: rid('b'), type: 'text', x: 200, y: 110, w: 0, text: t().newPage, s: 60, b: true}]; });
     focusStep(deck.STEPS.findIndex(q => q.uid === s));
   }
-  function movePage(vi, d) {
-    const a = deck.VIEW[vi], b = deck.VIEW[vi + d]; if (!b) return;
-    commit(() => { const o = pageOrder(deck.scenes, doc); o.splice(o.indexOf(a.key), 1); o.splice(o.indexOf(b.key) + (d > 0 ? 1 : 0), 0, a.key); doc.order = o; });
-  }
+  const movePage = (vi, d) => { if (deck.VIEW[vi + d]) deck.pageTools.move([deck.VIEW[vi].key], d < 0 ? deck.VIEW[vi - 1].key : (deck.VIEW[vi + 2] || {}).key); };
+  // whole pages, also used by the page overview (overview.js). Each call is one step for Undo.
+  deck.pageTools = {
+    move(keys, before) { const next = clone(doc); if (movePages(deck.scenes, next, keys, before)) commit(() => { doc = next; }); },      // before = page key; none = to the end
+    remove(keys) { if (keys.length >= deck.VIEW.length) { say(t().last); return false; } select(null); commit(() => hidePages(doc, keys)); say(t().goneP(keys.length), [[t().undo, () => travel(undo, redo)]]); return true; },
+    clip: keys => clipPages(deck.scenes, doc, keys),
+    paste(clip, after) { let ids; commit(() => { ids = pastePages(deck.scenes, doc, clip, after, () => rid('p')); }); return ids; },
+  };
   const focusStep = k => { if (k < 0) return; deck.jump(k + 1); requestAnimationFrame(() => { const p = deck.stepEls[k] && deck.stepEls[k].querySelector('p'); if (p) { p.focus({preventScroll: true}); getSelection().selectAllChildren(p); } }); };
   const editable = (n, get, set, tex) => {
     n.contentEditable = 'plaintext-only'; n.spellcheck = false;
@@ -365,11 +367,12 @@ export async function openEditor(deck, api, onToggle) {
 
   // ---------------------------------------------------------------- list of changes, versions, save
   function changes() {
-    const x = t(), out = [], title = k => { if (k === '*') return x.all; const v = deck.VIEW.find(v => v.key === k); return v ? deck.T(v.title) : doc.pages && doc.pages[k] ? deck.T(doc.pages[k].title) : k; }, cut = s => { s = String(deck.T(s) ?? '').replace(/\s+/g, ' '); return s.length > 46 ? s.slice(0, 45) + '…' : s; };
+    const nameOf = p => deck.T(p.of == null ? p.title : (deck.scenes[sceneKeys(deck.scenes).indexOf(p.of)] || {title: p.of}).title);
+    const x = t(), out = [], title = k => { if (k === '*') return x.all; const v = deck.VIEW.find(v => v.key === k); return v ? deck.T(v.title) : doc.pages && doc.pages[k] ? nameOf(doc.pages[k]) : k; }, cut = s => { s = String(deck.T(s) ?? '').replace(/\s+/g, ' '); return s.length > 46 ? s.slice(0, 45) + '…' : s; };
     const drop = (L, i) => () => commit(() => L.splice(L.indexOf(i), 1));
     Object.keys(doc.intro || {}).forEach(k => out.push({k: x.k.intro, s: cut(doc.intro[k]), undo: () => commit(() => delete doc.intro[k])}));
     if (doc.order) out.push({k: x.k.order, s: '', undo: () => commit(() => delete doc.order)});
-    Object.entries(doc.pages || {}).forEach(([k, p]) => { if (!(doc.scenes[k] || {}).hide) out.push({key: k, k: x.k.page, s: cut(p.title), del: true, undo: () => commit(() => { delete doc.pages[k]; delete doc.scenes[k]; if (doc.order) doc.order = doc.order.filter(q => q !== k); })}); });
+    Object.entries(doc.pages || {}).forEach(([k, p]) => { if (!(doc.scenes[k] || {}).hide) out.push({key: k, k: p.of == null ? x.k.page : x.k.copy, s: cut(nameOf(p)), gone: p.of != null && !sceneKeys(deck.scenes).includes(p.of), del: true, undo: () => commit(() => { delete doc.pages[k]; delete doc.scenes[k]; if (doc.order) doc.order = doc.order.filter(q => q !== k); })}); });
     for (const [key, e] of Object.entries(doc.scenes)) {
       const at = title(key), vi = deck.VIEW.findIndex(v => v.key === key), v = deck.VIEW[vi], seen = new Set();
       if (e.hide) { out.push({k: x.k.pageHide, at, s: '', undo: () => commit(() => delete e.hide)}); continue; }
@@ -439,7 +442,7 @@ export async function openEditor(deck, api, onToggle) {
   function leave(force) {
     if (document.activeElement && document.activeElement !== body) document.activeElement.blur();
     if (dirty && force !== true) { say(t().leave, [[t().saveExit, async () => { if (await save()) leave(true); }], [t().drop, async () => { clearTimeout(draftT); api.ls.set('sr-draft', null); doc = await api.load().catch(() => null) || {v: 1, scenes: {}}; dirty = false; leave(true); }]], true); return; }
-    deck.editing = false; close = null; body.classList.remove('editing'); draw.hits = null; deck.onBuild = null; deck.onFrames.splice(deck.onFrames.indexOf(onFrame), 1);
+    deck.editing = false; deck.pageTools = null; close = null; body.classList.remove('editing'); draw.hits = null; deck.onBuild = null; deck.onFrames.splice(deck.onFrames.indexOf(onFrame), 1);
     removeEventListener('keydown', onKey, true); removeEventListener('paste', onPaste); [bar, msg, layer, pop, log].forEach(n => n.remove());
     INTRO.forEach(id => { const n = document.getElementById(id); n.removeAttribute('contenteditable'); n.onfocus = n.onblur = n.onkeydown = null; });
     deck.setDoc(doc); onToggle && onToggle();

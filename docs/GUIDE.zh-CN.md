@@ -79,6 +79,19 @@ npx wrangler secret put EDIT_KEY          # 一串 ≥16 位的随机字符；�
 
 **场景代码。** 文字用 `d.text`、公式用 `d.math` 画，才能改字；直接调用 `d.g.fillText` 画的字只能移动和删除。一对 `g.save()` 和 `g.restore()` 之间画的内容算一个图形，在它们之外每次描边或填充各算一个（[`shapes.js`](../public/js/shapes.js)）。
 
+### 缩略图栏
+
+左上角的按钮展开缩略图栏，它占用讲稿那一列，讲稿先隐藏，收起后恢复。拖动右边缘可以改宽度（双击恢复默认），拉宽后自动变成多列。不在编辑模式时只能点缩略图跳页；编辑模式下还可以：
+
+| 想做的事 | 怎么做 |
+|---|---|
+| 调整顺序 | 按住缩略图拖到蓝线的位置；选中多页时一起移动，Esc 取消 |
+| 选多页 | Shift + 点击选连续的一段，Ctrl / ⌘ + 点击逐个加选或去掉，Ctrl / ⌘ + A 全选 |
+| 删除 | Delete，或栏顶的“删除” |
+| 复制、粘贴 | Ctrl / ⌘ + C、V（剪切用 X，原地再来一份用 D），或栏顶的按钮；粘贴在选中页的后面 |
+
+讲稿属于页面，移动、删除、复制时自动跟着走。复制出来的页面以后单独修改，不影响原来那一页。
+
 ## 不运行 JavaScript 也能读
 
 大屏是 canvas，普通抓取工具和 AI 助手只拿得到空壳。现在首页 HTML 里直接带全文，`/content.md` 是同样内容的 Markdown：每一步的讲稿、大屏新出现的文字和公式、截图链接，并已叠加网页上的改动。`/content.md?from=20&to=30` 只取一段，`?lang=en` 选语言。
@@ -106,7 +119,7 @@ npx wrangler secret put ADMIN_KEY         # 输入一串 ≥16 位的随机字�
 `wrangler.jsonc` 里可以配自己的域名（`routes`）、最长有效期 `MAX_HOURS`、随机放映域名 `SCREEN_HOSTS`。注意：入口模块不要 `export` 普通常量（Workers 会把具名导出当入口，导致请求挂起）。
 
 ```
-public/            静态页面（engine.js 引擎 · remote.js 遥控与放映 · scenes.js 演示内容 · doc.js 编辑文档与纯文本 · shapes.js 识别画出来的图形 · edit.js / editor.js 编辑器）
+public/            静态页面（engine.js 引擎 · remote.js 遥控与放映 · scenes.js 演示内容 · doc.js 编辑文档与纯文本 · shapes.js 识别画出来的图形 · edit.js / editor.js 编辑器 · overview.js 缩略图栏）
 public/shots/      每一步的截图（tools/shots.mjs 生成）
 tools/             export-text.mjs 导出全文 · shots.mjs 截图 · test.mjs 测试
 public/vendor/     three.js r170（MIT）

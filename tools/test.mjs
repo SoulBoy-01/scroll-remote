@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {dots, flatten, inkDist, matches, signature} from '../public/js/shapes.js';
-import {blockRange, buildView, editText, findEdit, outline, outlineHtml, outlineMd, pageOrder, setL, toDyn} from '../public/js/doc.js';
+import {blockRange, buildView, clipPages, editText, findEdit, hidePages, movePages, outline, outlineHtml, outlineMd, pageOrder, pastePages, setL, toDyn} from '../public/js/doc.js';
 
 const A = {title: 'A', steps: ['a0', 'a1', 'a2']}, B = {title: {zh: '乙', en: 'B'}, steps: [{zh: '零', en: 'zero'}], part: 1}, C = {title: 'A', steps: ['c0']}, S = [A, B, C];
 const texts = v => v.map(p => p.steps.map(s => typeof s.txt === 'object' ? s.txt.en : s.txt).join(' ')), keys = v => v.map(p => p.key);
@@ -22,6 +22,22 @@ test('pages: added, moved, deleted; new source pages go after their predecessor'
   const doc = {order: ['乙', 'p1', 'A', 'A#2'], pages: {p1: {title: 'P', steps: [{id: 's', text: 'p'}]}}, scenes: {'A#2': {hide: true}}};
   assert.deepEqual(keys(buildView(S, doc)), ['乙', 'p1', 'A']); assert.equal(buildView(S, doc)[1].part, 1);
   assert.deepEqual(pageOrder([A, {title: 'N', steps: ['n']}, B, C], doc), ['乙', 'p1', 'A', 'N', 'A#2']);
+});
+const FIVE = ['1', '2', '3', '4', '5'].map(t => ({title: t, steps: [`say ${t}`]})), seen = doc => keys(buildView(FIVE, doc)).join(''), moved = (doc, what, before) => { movePages(FIVE, doc, what, before); return seen(doc); };
+test('overview: moving pages, one or several, also past deleted ones; the narration goes along', () => {
+  assert.equal(moved({}, ['4'], '2'), '14235'); assert.equal(moved({}, ['1'], null), '23451'); assert.equal(moved({}, ['4', '1'], '3'), '21435');
+  for (const [what, before] of [[['2'], '3'], [['2', '3'], '3'], [['5'], null], [['1', '2', '3', '4', '5'], '3']]) { const doc = {}; assert.equal(movePages(FIVE, doc, what, before), false); assert.equal(doc.order, undefined); }
+  const h = {}; hidePages(h, ['3', '5']); assert.equal(moved(h, ['1'], null), '241'); delete h.scenes['3'].hide; assert.equal(seen(h), '2341');
+  const m = {}; moved(m, ['4'], '1'); assert.deepEqual(texts(buildView(FIVE, m)), ['say 4', 'say 1', 'say 2', 'say 3', 'say 5']);
+});
+test('overview: a copy has its own edits and steps, can be copied again, and is left out when its source is gone', () => {
+  let n = 0; const id = () => 'p' + ++n, doc = {scenes: {A: {steps: [{j: 0, src: 'a0', text: 'new'}], add: [{id: 'x', after: 'b0', text: 'X'}]}}, pages: {own: {title: 'O', steps: [{id: 's', text: 'own'}]}}};
+  assert.deepEqual(pastePages(S, doc, clipPages(S, doc, ['own', 'A']), 'A', id), ['p1', 'p2']); const t = () => texts(buildView(S, doc));
+  assert.deepEqual(keys(buildView(S, doc)), ['A', 'p1', 'p2', '乙', 'A#2', 'own']); assert.equal(t()[1], 'new X a1 a2'); assert.equal(t()[2], 'own');
+  doc.scenes.p1.steps[0].text = 'copy'; assert.equal(t()[0], 'new X a1 a2'); doc.pages.p2.steps[0].text = 'mine'; assert.equal(doc.pages.own.steps[0].text, 'own');
+  pastePages(S, doc, clipPages(S, doc, ['p1']), 'own', id); assert.equal(doc.pages.p3.of, 'A'); assert.equal(t().at(-1), 'copy X a1 a2');
+  assert.deepEqual(keys(buildView([B], doc)), ['p2', '乙', 'own']);
+  const o = outline({title: 't', h1: 'h', scenes: S.map(s => ({...s, items: [[{t: 'text', s: 'one', x: 1, y: 1}]]}))}, doc, {lang: 'en'}); assert.deepEqual(o.scenes[1].steps[0].rows, ['one']); assert.equal(o.scenes[1].steps[0].text, 'copy');
 });
 test('stage items: by text, by place, with running numbers, in one language', () => {
   const at = (x, y) => () => [x, y], one = {kind: 'text', src: 'T', text: 'all'}, here = {kind: 'text', src: 'T', at: [10, 10], text: 'here'};
