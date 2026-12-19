@@ -392,7 +392,7 @@ export async function openEditor(deck, api, onToggle) {
       (e.add || []).forEach(s => out.push({key, at, k: x.k.add, s: cut(s.text), del: true, undo: drop(e.add, s)}));
       const E = e.edits || [], looks = [], batch = new Map();
       if (E.length && v && !v.custom) for (const f of sweepOf(key).sweep) for (const q of f.H) if (q.kind === 'shape') looks.push([q.look, f.p]); else { seen.add(q.kind + q.src); seen.add(q.kind + norm(q.src)); }
-      const gone = s => key !== '*' && !!v && (s.kind === 'gl' ? !v.sc.group : s.kind === 'shape' ? !looks.some(([f, p]) => matches(s.s, f, p)) : !seen.has(s.kind + (s.dyn ? norm(s.src) : s.src)));
+      const gone = s => key !== '*' && !!v && (s.kind === 'gl' ? !(v.sc.setup && v.sc.cam) : s.kind === 'shape' ? !looks.some(([f, p]) => matches(s.s, f, p)) : !seen.has(s.kind + (s.dyn ? norm(s.src) : s.src)));
       E.forEach(s => { const id = (s.n || s.id) + !!s.hide; batch.has(id) ? batch.get(id).push(s) : batch.set(id, [s]); });
       for (const L of batch.values()) {
         const s = L[0], words = L.filter(q => !solid(q)).map(q => deck.T(q.hide || q.text == null ? q.src : q.text)).join(' · ');
